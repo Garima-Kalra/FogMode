@@ -13,11 +13,12 @@
 - [x] **Reviewed:** Joint review of `docs/contracts.md` approved; committed foundation to `main` and branched `feature/lavanya-platform`.
 
 ## Phase 2 — Platform, Ingestion & Simulator (`feature/lavanya-platform`)
-- [ ] Create `template.yaml` and `samconfig.toml` for 4 Lambdas, 5 DynamoDB tables, API Gateway, EventBridge bus/rule, 1-min Scheduler, SNS topic, IAM, and CloudWatch logs.
-- [ ] Implement Trip Lambda (`src/trip/handler.py`) + unit tests (`tests/test_trip.py`).
-- [ ] Implement Ingest Lambda (`src/ingest/handler.py`) + unit tests (`tests/test_ingest.py`).
-- [ ] Implement fictional timetable seed (`scripts/seed_timetable.py`), simulator (`simulator/replay.py`), and integration tests (`tests/test_integration.py`).
-- [ ] Write `docs/architecture.md`, `docs/deployment.md`, and update `README.md`.
+- [x] Create `template.yaml` and `samconfig.toml` for 4 Lambdas, 5 DynamoDB tables, API Gateway, EventBridge bus/rule, 1-min Scheduler, SNS topic, IAM, and CloudWatch logs.
+- [x] Implement Trip Lambda (`src/trip/handler.py`) + unit tests (`tests/test_trip.py`).
+- [x] Implement Ingest Lambda (`src/ingest/handler.py`) + unit tests (`tests/test_ingest.py`).
+- [x] Implement fictional timetable seed (`simulator/timetable.py`, `scripts/seed_timetable.py`), simulator (`simulator/replay.py`), and integration tests (`tests/test_integration.py`).
+- [x] Write `docs/architecture.md`, `docs/deployment.md`, and update `README.md`.
+- [ ] **Pending PR/Merge:** Merge `feature/lavanya-platform` and `feature/garima-intelligence` after review, run combined test suite + `sam validate --lint` / `sam build`, and deploy only with explicit approval.
 
 ## Decisions & Assumptions
 - SAM packaging uses `CodeUri: src/` so `common/` is packaged with every Lambda without custom layers; handler paths are `<pkg>.handler.lambda_handler`.

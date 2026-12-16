@@ -1,0 +1,395 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Fog Mode - Event-driven two-train connection risk monitoring and alert MVP.
+  Uses fictional timetable data and synthetic train feeds.
+
+Parameters:
+  StageName:
+    Type: String
+    Default: prod
+    Description: API Gateway deployment stage name
+  SchedulerState:
+    Type: String
+    Default: ENABLED
+    AllowedValues:
+      - ENABLED
+      - DISABLED
+    Description: Enable or disable the 1-minute scheduled risk evaluation
+
+Globals:
+  Function:
+    Runtime: python3.12
+    CodeUri: src/
+    Timeout: 15
+    MemorySize: 256
+    Architectures:
+      - x86_64
+    Environment:
+      Variables:
+        TRAIN_STATE_TABLE: !Ref TrainStateTable
+        TRIPS_TABLE: !Ref TripsTable
+        TRIPS_BY_TRAIN_TABLE: !Ref TripsByTrainTable
+        ALERT_LOG_TABLE: !Ref AlertLogTable
+        TIMETABLE_TABLE: !Ref TimetableTable
+        RISK_FUNCTION_NAME: !Sub "${AWS::StackName}-risk"
+        ALERT_FUNCTION_NAME: !Sub "${AWS::StackName}-alert"
+        SNS_TOPIC_ARN: !Ref AlertsTopic
+        EVENT_BUS_NAME: !Ref FogModeEventBus
+        LOG_LEVEL: INFO
+
+Resources:
+  # ---------------------------------------------------------------------------
+  # DynamoDB Tables (On-Demand)
+  # ---------------------------------------------------------------------------
+  TrainStateTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-train-state"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: trainId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: trainId
+          KeyType: HASH
+
+  TripsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-trips"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: tripId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: tripId
+          KeyType: HASH
+
+  TripsByTrainTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-trips-by-train"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: trainId
+          AttributeType: S
+        - AttributeName: tripId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: trainId
+          KeyType: HASH
+        - AttributeName: tripId
+          KeyType: RANGE
+
+  AlertLogTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-alert-log"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: alertKey
+          AttributeType: S
+      KeySchema:
+        - AttributeName: alertKey
+          KeyType: HASH
+
+  TimetableTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-timetable"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: station
+          AttributeType: S
+        - AttributeName: departureTrainKey
+          AttributeType: S
+      KeySchema:
+        - AttributeName: station
+          KeyType: HASH
+        - AttributeName: departureTrainKey
+          KeyType: RANGE
+
+  # ---------------------------------------------------------------------------
+  # API Gateway, EventBridge Bus, SNS Topic
+  # ---------------------------------------------------------------------------
+  FogModeApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub "${AWS::StackName}-api"
+      StageName: !Ref StageName
+      Cors:
+        AllowMethods: "'GET,POST,PATCH,OPTIONS'"
+        AllowHeaders: "'Content-Type'"
+        AllowOrigin: "'*'"
+
+  FogModeEventBus:
+    Type: AWS::Events::EventBus
+    Properties:
+      Name: !Sub "${AWS::StackName}-bus"
+
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${AWS::StackName}-alerts"
+
+  # ---------------------------------------------------------------------------
+  # CloudWatch Log Groups (14-day retention)
+  # ---------------------------------------------------------------------------
+  TripLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-trip"
+      RetentionInDays: 14
+
+  IngestLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-ingest"
+      RetentionInDays: 14
+
+  RiskLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-risk"
+      RetentionInDays: 14
+
+  AlertLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-alert"
+      RetentionInDays: 14
+
+  # ---------------------------------------------------------------------------
+  # Lambda Functions
+  # ---------------------------------------------------------------------------
+  TripFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: TripLogGroup
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-trip"
+      Handler: trip.handler.lambda_handler
+      Description: REST API handler for trip registration, retrieval, train listing, and lifecycle updates
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: TripTimetableRead
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:Query
+                - dynamodb:Scan
+              Resource: !GetAtt TimetableTable.Arn
+            - Sid: TripTrainStateRead
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:BatchGetItem
+              Resource: !GetAtt TrainStateTable.Arn
+            - Sid: TripRecordsWriteRead
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt TripsTable.Arn
+            - Sid: TripsByTrainWrite
+              Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt TripsByTrainTable.Arn
+            - Sid: InvokeRiskInitialEval
+              Effect: Allow
+              Action:
+                - lambda:InvokeFunction
+              Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-risk"
+      Events:
+        CreateTrip:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FogModeApi
+            Path: /trips
+            Method: post
+        GetTrip:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FogModeApi
+            Path: /trips/{tripId}
+            Method: get
+        PatchTripStatus:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FogModeApi
+            Path: /trips/{tripId}/status
+            Method: patch
+        ListTrains:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FogModeApi
+            Path: /trains
+            Method: get
+
+  IngestFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: IngestLogGroup
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-ingest"
+      Handler: ingest.handler.lambda_handler
+      Description: Validates TrainUpdate events, conditionally updates TrainState, and triggers Risk Lambda
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: IngestTrainStateWrite
+              Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt TrainStateTable.Arn
+            - Sid: InvokeRiskOnUpdate
+              Effect: Allow
+              Action:
+                - lambda:InvokeFunction
+              Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-risk"
+      Events:
+        TrainUpdateRule:
+          Type: EventBridgeRule
+          Properties:
+            EventBusName: !Ref FogModeEventBus
+            Pattern:
+              source:
+                - fogmode.feed
+              detail-type:
+                - TrainUpdate
+
+  RiskFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: RiskLogGroup
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-risk"
+      Handler: risk.handler.lambda_handler
+      Description: Evaluates connection miss probability, state transitions, and alternative trains
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: RiskTrainStateRead
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:BatchGetItem
+              Resource: !GetAtt TrainStateTable.Arn
+            - Sid: RiskTripsReadUpdate
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:Scan
+                - dynamodb:UpdateItem
+              Resource: !GetAtt TripsTable.Arn
+            - Sid: RiskTripsByTrainQuery
+              Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource: !GetAtt TripsByTrainTable.Arn
+            - Sid: RiskTimetableQuery
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:Query
+              Resource: !GetAtt TimetableTable.Arn
+            - Sid: InvokeAlertOnTransition
+              Effect: Allow
+              Action:
+                - lambda:InvokeFunction
+              Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-alert"
+
+  AlertFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: AlertLogGroup
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-alert"
+      Handler: alert.handler.lambda_handler
+      Description: Deduplicates state-transition notifications via AlertLog and publishes to SNS
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: AlertLogWriteRead
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt AlertLogTable.Arn
+            - Sid: AlertTripsRead
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+              Resource: !GetAtt TripsTable.Arn
+            - Sid: AlertSnsPublish
+              Effect: Allow
+              Action:
+                - sns:Publish
+              Resource: !Ref AlertsTopic
+
+  # ---------------------------------------------------------------------------
+  # EventBridge Scheduler (1-minute periodic risk check)
+  # ---------------------------------------------------------------------------
+  RiskSchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: InvokeRiskLambdaPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource: !GetAtt RiskFunction.Arn
+
+  RiskPeriodicSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub "${AWS::StackName}-risk-periodic-check"
+      Description: Invokes Risk Lambda every minute to re-evaluate staleness and active trips
+      ScheduleExpression: rate(1 minute)
+      FlexibleTimeWindow:
+        Mode: "OFF"
+      State: !Ref SchedulerState
+      Target:
+        Arn: !GetAtt RiskFunction.Arn
+        RoleArn: !GetAtt RiskSchedulerRole.Arn
+        Input: '{"trigger":"SCHEDULED_CHECK"}'
+
+Outputs:
+  ApiUrl:
+    Description: Base URL for the Fog Mode REST API
+    Value: !Sub "https://${FogModeApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}"
+  EventBusName:
+    Description: Custom EventBridge bus name for train feed updates
+    Value: !Ref FogModeEventBus
+  SnsTopicArn:
+    Description: SNS topic ARN for passenger email alerts
+    Value: !Ref AlertsTopic
+  TrainStateTableName:
+    Description: DynamoDB TrainState table name
+    Value: !Ref TrainStateTable
+  TripsTableName:
+    Description: DynamoDB Trips table name
+    Value: !Ref TripsTable
+  TripsByTrainTableName:
+    Description: DynamoDB TripsByTrain table name
+    Value: !Ref TripsByTrainTable
+  AlertLogTableName:
+    Description: DynamoDB AlertLog table name
+    Value: !Ref AlertLogTable
+  TimetableTableName:
+    Description: DynamoDB Timetable table name
+    Value: !Ref TimetableTable
+  Region:
+    Description: Deployed AWS region
+    Value: !Ref AWS::Region
