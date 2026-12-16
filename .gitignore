@@ -1,0 +1,47 @@
+# Python virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python caches & test artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# AWS SAM & deployment build artifacts
+.aws-sam/
+samconfig.toml.local
+packaged.yaml
+
+# Credentials, secrets, and local environment overrides
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*credentials*
+*secret*
+.aws/
+
+# Node / frontend optional artifacts
+node_modules/
+frontend/dist/
+
+# Evaluation / temporary outputs
+evaluation/output/
+*.tmp
+*.log
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

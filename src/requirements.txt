@@ -1,0 +1,3 @@
+# Shared Lambda runtime dependencies packaged by AWS SAM (`CodeUri: src/`).
+# Python 3.12 AWS Lambda runtime already includes boto3/botocore and standard library.
+# Add third-party runtime packages here ONLY with team agreement (owned by Lavanya).
