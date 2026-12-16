@@ -1,0 +1,89 @@
+# Fog Mode — Deployment & Operations Guide
+
+> **Safety Rule:** Do not deploy or create AWS cloud resources without explicit team/owner authorization. Always run `sam delete` after demo/testing to avoid ongoing charges.
+
+## 1. Prerequisites
+
+- Python 3.12 (`python -m venv .venv`, `pip install -r requirements-dev.txt`)
+- AWS CLI v2 (`aws --version`) configured with valid credentials (`aws sts get-caller-identity`)
+- AWS SAM CLI (`sam --version`)
+
+## 2. Local Testing (No AWS Account Required)
+
+All unit and platform integration tests run offline using `moto` and `botocore.stub.Stubber`:
+
+```powershell
+.\.venv\Scripts\pytest.exe
+```
+
+Dry-run timetable generation and simulator output locally:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\seed_timetable.py --dry-run
+.\.venv\Scripts\python.exe simulator\replay.py --scenario mixed --dry-run
+```
+
+## 3. Validate, Build, and Deploy with SAM (Approved Only)
+
+```powershell
+sam validate --lint
+sam build
+sam deploy --guided
+```
+
+Record the stack outputs (`ApiUrl`, `EventBusName`, `SnsTopicArn`, `TimetableTableName`, `Region`).
+
+## 4. Seed Fictional Timetable
+
+Use the `TimetableTableName` output from the stack:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\seed_timetable.py `
+  --table <TimetableTableName> `
+  --region <Region>
+```
+
+Check seeded services via the deployed API:
+
+```powershell
+curl "<ApiUrl>/trains?station=CENTRAL"
+```
+
+## 5. Safe Trip-Specific SNS Email Subscription & Filtering
+
+**Privacy rule:** Never attach an unfiltered email subscription to `AlertsTopic`, or that subscriber will receive alerts for every demo trip.
+
+1. Register a trip via `POST <ApiUrl>/trips` and note the returned `tripId`.
+2. Subscribe the passenger email with a `tripId` filter policy:
+
+```powershell
+aws sns subscribe `
+  --topic-arn <SnsTopicArn> `
+  --protocol email `
+  --notification-endpoint passenger@example.com `
+  --attributes '{"FilterPolicy":"{\"tripId\":[\"<tripId>\"]}","FilterPolicyScope":"MessageAttributes"}' `
+  --region <Region>
+```
+
+3. Open the passenger's email inbox and **confirm the AWS SNS subscription** (`PendingConfirmation` -> confirmed).
+4. Wait ~15–30 seconds for SNS filter policy propagation before starting the live replay.
+
+*(Alternative if subscribed first without attributes: run `aws sns set-subscription-attributes --subscription-arn <SubArn> --attribute-name FilterPolicy --attribute-value '{"tripId":["<tripId>"]}'` and set `FilterPolicyScope` to `MessageAttributes`.)*
+
+## 6. Run Synthetic Feed Replay
+
+```powershell
+.\.venv\Scripts\python.exe simulator\replay.py `
+  --scenario mixed `
+  --bus <EventBusName> `
+  --interval 2 `
+  --region <Region>
+```
+
+## 7. Cleanup
+
+Delete the CloudFormation stack and all provisioned DynamoDB tables, Lambdas, Scheduler, bus, and SNS topic:
+
+```powershell
+sam delete --stack-name fogmode-dev --region <Region>
+```
