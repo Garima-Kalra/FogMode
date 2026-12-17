@@ -2,6 +2,9 @@
 
 Flow for one trip: read trip -> read both trains -> compute risk -> conditional save
 -> if the state changed, invoke Alert Lambda.
+
+Alerts use the outbox pattern: pendingAlert is saved in the same write as the new state and
+removed only once Alert Lambda has accepted it. The scheduled check resends leftovers.
 """
 
 from __future__ import annotations
@@ -165,6 +168,28 @@ def _evaluate_trip(deps: Deps, trip_id: str, reason: RiskTrigger) -> str:
         margin_value = to_decimal(round(margin, 2))
         probability_value = to_decimal(round(probability, 6))
 
+        alert = {
+            "tripId": trip_id,
+            "oldState": old_state,
+            "newState": new_state,
+            "stateVersion": to_decimal(new_version),
+            "pMiss": probability_value,
+            "connectionMargin": margin_value,
+            "firstTrainId": trip["firstTrainId"],
+            "secondTrainId": trip["secondTrainId"],
+            "connectionStation": trip["connectionStation"],
+            "destination": trip["destination"],
+            "expectedArrival": _format_utc(arrival),
+            "expectedDeparture": _format_utc(departure),
+            "walkingTime": trip["walkingTime"],
+            "eventTime": last_event_time,
+            "evaluatedAt": now_iso,
+            "reason": reason.value,
+            "suggestedAlternative": alternative,
+        }
+        outbox_update = ", pendingAlert = :alert" if changed else ""
+        outbox_value = {":alert": alert} if changed else {}
+
         try:
             deps.trips.update_item(
                 Key={"tripId": trip_id},
@@ -173,6 +198,7 @@ def _evaluate_trip(deps: Deps, trip_id: str, reason: RiskTrigger) -> str:
                     "evaluationRevision = :next_revision, pMiss = :p, "
                     "connectionMargin = :margin, suggestedAlternative = :alternative, "
                     "rerouted = :rerouted, lastEvaluatedAt = :now, lastEventTime = :event_time"
+                    + outbox_update
                 ),
                 ConditionExpression=(
                     "lifecycleStatus = :active AND expiresAt > :now "
@@ -192,6 +218,7 @@ def _evaluate_trip(deps: Deps, trip_id: str, reason: RiskTrigger) -> str:
                     ":active": LifecycleStatus.ACTIVE.value,
                     ":old_version": trip["stateVersion"],
                     ":revision": trip["evaluationRevision"],
+                    **outbox_value,
                 },
             )
         except ClientError as exc:
@@ -201,75 +228,60 @@ def _evaluate_trip(deps: Deps, trip_id: str, reason: RiskTrigger) -> str:
 
         if not changed:
             return "UPDATED"
-
-        _invoke_alert(
-            deps,
-            {
-                "tripId": trip_id,
-                "oldState": old_state,
-                "newState": new_state,
-                "stateVersion": new_version,
-                "pMiss": probability_value,
-                "connectionMargin": margin_value,
-                "firstTrainId": trip["firstTrainId"],
-                "secondTrainId": trip["secondTrainId"],
-                "connectionStation": trip["connectionStation"],
-                "destination": trip["destination"],
-                "expectedArrival": _format_utc(arrival),
-                "expectedDeparture": _format_utc(departure),
-                "walkingTime": trip["walkingTime"],
-                "eventTime": last_event_time,
-                "evaluatedAt": now_iso,
-                "reason": reason.value,
-                "suggestedAlternative": alternative,
-            },
-        )
+        _deliver_alert(deps, alert)
         return "TRANSITIONED"
 
     logger.warning("Trip %s kept changing; gave up after %d attempts", trip_id, MAX_ATTEMPTS)
     return "CONTENDED"
 
 
-def _invoke_alert(deps: Deps, payload: dict[str, Any]) -> None:
-    """Invoke Alert Lambda asynchronously.
+def _deliver_alert(deps: Deps, alert: dict[str, Any]) -> None:
+    """Hand a saved alert to Alert Lambda, then remove it from the trip's outbox.
 
-    Known gap: the new state is already saved, so if this call fails, retrying the
-    evaluation sees no transition and the alert is lost. An outbox would close the gap.
+    If we fail at any point the alert stays in pendingAlert and the next scheduled check
+    resends it. That can repeat an invocation, which is safe: Alert Lambda deduplicates.
     """
     try:
         deps.lambda_client.invoke(
             FunctionName=deps.alert_function_name,
             InvocationType="Event",
-            Payload=json.dumps(from_decimal(payload)).encode("utf-8"),
+            Payload=json.dumps(from_decimal(alert)).encode("utf-8"),
         )
-    except (ClientError, BotoCoreError):
-        logger.exception(
-            "ALERT LOST: trip %s is now %s (v%s) but Alert Lambda could not be invoked",
-            payload["tripId"],
-            payload["newState"],
-            payload["stateVersion"],
+        deps.trips.update_item(
+            Key={"tripId": alert["tripId"]},
+            UpdateExpression="REMOVE pendingAlert",
+            # Never remove a newer alert saved by another evaluation in the meantime.
+            ConditionExpression="pendingAlert.stateVersion = :version",
+            ExpressionAttributeValues={":version": alert["stateVersion"]},
         )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return
+        logger.exception("Alert for trip %s not confirmed; will resend", alert["tripId"])
+    except BotoCoreError:
+        logger.exception("Alert for trip %s not confirmed; will resend", alert["tripId"])
 
 
-def _trip_ids_for(deps: Deps, trigger: RiskTrigger, event: dict[str, Any]) -> list[str]:
+def _trips_to_check(
+    deps: Deps, trigger: RiskTrigger, event: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Return rows with a tripId and, for scheduled checks, any pendingAlert."""
     now_iso = _format_utc(deps.now_fn())
     if trigger == RiskTrigger.TRIP_CREATED:
-        return [event["tripId"]]
+        return [{"tripId": event["tripId"]}]
     if trigger == RiskTrigger.TRAIN_UPDATE:
-        rows = _paginate(
+        return _paginate(
             deps.trips_by_train.query,
             KeyConditionExpression=Key("trainId").eq(event["trainId"]),
             FilterExpression=Attr("expiresAt").gt(now_iso),
         )
-    else:
-        # A full scan is fine for a demo. At scale, use an index on active trips.
-        rows = _paginate(
-            deps.trips.scan,
-            FilterExpression=Attr("lifecycleStatus").eq(LifecycleStatus.ACTIVE.value)
-            & Attr("expiresAt").gt(now_iso),
-            ProjectionExpression="tripId",
-        )
-    return [row["tripId"] for row in rows]
+    # A full scan is fine for a demo. At scale, use an index on active trips.
+    return _paginate(
+        deps.trips.scan,
+        FilterExpression=Attr("lifecycleStatus").eq(LifecycleStatus.ACTIVE.value)
+        & Attr("expiresAt").gt(now_iso),
+        ProjectionExpression="tripId, pendingAlert",
+    )
 
 
 def lambda_handler(
@@ -309,7 +321,10 @@ def lambda_handler(
 
     results: dict[str, int] = {}
     aws_failures = 0
-    for trip_id in _trip_ids_for(deps, trigger, event):
+    for row in _trips_to_check(deps, trigger, event):
+        trip_id = row["tripId"]
+        if trigger == RiskTrigger.SCHEDULED_CHECK and row.get("pendingAlert"):
+            _deliver_alert(deps, row["pendingAlert"])
         # One broken trip must not stop the others from being checked.
         try:
             outcome = _evaluate_trip(deps, trip_id, trigger)

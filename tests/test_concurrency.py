@@ -195,14 +195,47 @@ def test_recovery_alerts_and_clears_the_alternative(world):
     assert [a["newState"] for a in world.alerts()] == ["LIKELY_MISSED", "ON_TRACK"]
 
 
-def test_failed_alert_invocation_keeps_the_saved_state(world):
+# --- Outbox: alerts survive a failed hand-over ---------------------------------
+
+THROTTLED = ClientError({"Error": {"Code": "TooManyRequestsException"}}, "Invoke")
+
+
+def test_outbox_is_empty_after_a_successful_hand_over(world):
     world.add_trip()
     world.set_train("T101", arr="09:12", dep="09:17", event="08:40")
-    world.lambda_client.invoke.side_effect = ClientError(
-        {"Error": {"Code": "TooManyRequestsException"}}, "Invoke"
-    )
+    world.train_update()
+    assert "pendingAlert" not in world.trip()
+
+
+def test_failed_hand_over_is_resent_by_the_next_scheduled_check(world):
+    world.add_trip()
+    world.set_train("T101", arr="09:12", dep="09:17", event="08:40")
+    world.lambda_client.invoke.side_effect = THROTTLED
     assert world.train_update()["status"] == "OK"
     assert world.trip()["state"] == "LIKELY_MISSED"
+    assert world.trip()["pendingAlert"]["stateVersion"] == 2
+
+    world.lambda_client.invoke.reset_mock(side_effect=True)
+    world.clock = ts("08:41")
+    world.scheduled()
+    (resent,) = world.alerts()
+    assert (resent["newState"], resent["stateVersion"]) == ("LIKELY_MISSED", 2)
+    assert "pendingAlert" not in world.trip()
+
+    world.scheduled()
+    assert len(world.alerts()) == 1
+
+
+def test_confirming_an_old_alert_does_not_delete_a_newer_one(world):
+    world.add_trip(pendingAlert={"tripId": "trip-1", "stateVersion": to_decimal(3)})
+
+    class Deps:
+        lambda_client = world.lambda_client
+        alert_function_name = "alert-fn"
+        trips = world.trips
+
+    handler._deliver_alert(Deps, {"tripId": "trip-1", "stateVersion": to_decimal(2)})
+    assert world.trip()["pendingAlert"]["stateVersion"] == 3
 
 
 # --- Staleness and lifecycle --------------------------------------------------

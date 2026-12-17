@@ -107,6 +107,7 @@ Risk Lambda updates these ONLY via targeted `UpdateItem` (`SET ...`) with condit
 | `rerouted` | `BOOL` | `False` | `True` when `state == "LIKELY_MISSED"` and an alternative recommendation is attached; does NOT replace `secondTrainId` |
 | `lastEvaluatedAt` | `S` or `NULL` | `NULL` | Normalized UTC ISO 8601 timestamp of last completed Risk evaluation |
 | `lastEventTime` | `S` or `NULL` | `NULL` | Normalized UTC ISO 8601 watermark of latest train event reflected in the evaluation (freshness guard for `TRAIN_UPDATE`) |
+| `pendingAlert` | `M` (optional) | Absent | Outbox: the Section 6.5 payload, written atomically with a state transition and removed once Alert Lambda accepts it. Read and written ONLY by Risk Lambda; absent when nothing is pending |
 
 ---
 
@@ -371,7 +372,7 @@ Standard error response body (`400`, `404`, `500`):
 ```
 
 ### 6.5 Risk Lambda -> Alert Lambda (Asynchronous `InvocationType="Event"`)
-Invoked ONLY when a conditional `UpdateItem` transitions `state` (`oldState != newState`):
+Invoked ONLY when a conditional `UpdateItem` transitions `state` (`oldState != newState`), or when `SCHEDULED_CHECK` resends an unconfirmed `pendingAlert` (same payload and `stateVersion`, so Alert Lambda deduplicates it):
 ```json
 {
   "tripId": "9f1c2a7e-5c11-4d2e-9b2a-1234567890ab",
