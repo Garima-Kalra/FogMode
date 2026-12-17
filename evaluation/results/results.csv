@@ -1,0 +1,11 @@
+dataset,policy,recall,recall_5min_lead,false_alarm_rate,precision,median_lead_min,warning_changes_per_100
+simulated,model: AT_RISK or worse,0.974,0.97,0.2913,0.5271,60.0,73.2
+simulated,model: LIKELY_MISSED only,0.732,0.732,0.034,0.8777,48.9,35.2
+simulated,baseline: spare time < 0,0.888,0.888,0.1093,0.7303,51.4,56.2
+simulated,baseline: spare time < 2,0.946,0.946,0.214,0.5957,60.6,83.2
+simulated,baseline: spare time < 4,0.972,0.972,0.3313,0.4944,68.0,100.8
+dutch_real_delays,model: AT_RISK or worse,0.8479,0.8277,0.1484,0.1807,63.0,30.0
+dutch_real_delays,model: LIKELY_MISSED only,0.3203,0.3163,0.005,0.7126,38.5,2.6
+dutch_real_delays,baseline: spare time < 0,0.498,0.4939,0.0172,0.5278,36.0,6.1
+dutch_real_delays,baseline: spare time < 2,0.6703,0.6662,0.0575,0.3103,39.0,15.7
+dutch_real_delays,baseline: spare time < 4,0.8587,0.8587,0.1574,0.1738,67.0,31.4
