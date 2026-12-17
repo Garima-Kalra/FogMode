@@ -1,0 +1,114 @@
+:root {
+  --mist: #e3e9ec;
+  --panel: #f7f9fa;
+  --line: #b9c6cc;
+  --ink: #12252e;
+  --quiet: #4c626d;
+  --rail: #1d4e63;
+  --go: #17694a;
+  --caution: #8f5200;
+  --stop: #b3261e;
+  --tone: var(--rail);
+  --numerals: "DIN Alternate", "Bahnschrift", "Roboto Condensed", "Arial Narrow", sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: var(--mist);
+  color: var(--ink);
+  font: 1rem/1.5 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+}
+.top, main { max-width: 56rem; margin: 0 auto; padding: 0 1.25rem; }
+.top {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
+  gap: .25rem 1rem; padding-top: 1.25rem; padding-bottom: 1.25rem;
+}
+.brand { font: 1.5rem/1 var(--numerals); color: var(--rail); text-decoration: none; }
+.sim { margin: 0; font-size: .875rem; color: var(--quiet); }
+.sim b { color: var(--caution); }
+main { padding-bottom: 4rem; }
+h1 { font-size: clamp(2rem, 6vw, 3.25rem); line-height: 1.05; margin: 1.5rem 0 .5rem; text-wrap: balance; }
+h2 { font-size: 1rem; margin: 0 0 .5rem; }
+h2 + p { margin-top: 0; }
+.lead { font-size: 1.125rem; margin: 0 0 1.75rem; max-width: 38rem; }
+.quiet { color: var(--quiet); font-size: .875rem; }
+code { overflow-wrap: anywhere; }
+
+/* Forms */
+fieldset { border: 0; margin: 0 0 1.5rem; padding: 0; min-width: 0; }
+legend, .field { font-weight: 600; }
+legend { margin-bottom: .5rem; padding: 0; }
+.field { display: grid; gap: .375rem; margin-bottom: 1.5rem; align-content: start; }
+input:not([type=radio]), select {
+  font: inherit; font-weight: 400; color: inherit; width: 100%;
+  padding: .625rem .75rem; border: 1px solid var(--quiet); border-radius: 4px; background: #fff;
+}
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 0 2rem; }
+.board { background: var(--panel); border-radius: 6px; overflow: hidden; }
+.board label {
+  display: grid; grid-template-columns: auto 4.25rem 1fr auto; align-items: center; gap: .75rem;
+  padding: .75rem 1rem; border-bottom: 1px solid var(--mist); cursor: pointer;
+}
+.board label:last-child { border-bottom: 0; }
+.board label:hover { background: #fff; }
+.board label:has(:checked) { background: var(--rail); color: #fff; }
+.board label:has(:focus-visible) { outline: 3px solid var(--caution); outline-offset: -3px; }
+.board input { accent-color: var(--rail); margin: 0; }
+.board .time { font: 1.5rem/1 var(--numerals); font-variant-numeric: tabular-nums; }
+.board .meta { font-size: .875rem; text-align: right; }
+.board p { margin: 0; padding: .75rem 1rem; color: var(--quiet); }
+
+button, .button {
+  font: inherit; font-weight: 600; color: var(--rail); background: transparent;
+  border: 1px solid var(--rail); border-radius: 4px; padding: .5rem 1rem;
+  cursor: pointer; text-decoration: none; display: inline-block;
+}
+button:hover, .button:hover { background: #fff; }
+button.primary { background: var(--rail); color: #fff; padding: .75rem 1.5rem; }
+button.primary:hover { background: var(--ink); }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 3px solid var(--caution); outline-offset: 2px; }
+.actions { display: flex; flex-wrap: wrap; gap: .625rem; margin: 1.5rem 0 .75rem; }
+
+.problem { background: #fbe9e7; color: #7d1a14; padding: .75rem 1rem; border-radius: 4px; margin: 0 0 1rem; }
+
+/* Dashboard */
+#dashboard[data-state="ON_TRACK"] { --tone: var(--go); }
+#dashboard[data-state="AT_RISK"] { --tone: var(--caution); }
+#dashboard[data-state="LIKELY_MISSED"] { --tone: var(--stop); }
+.route { margin: 1rem 0 0; color: var(--quiet); }
+.verdict h1 { color: var(--tone); margin-top: .25rem; }
+.alternative { background: var(--rail); color: #fff; padding: 1rem 1.25rem; border-radius: 6px; margin-bottom: 1.25rem; }
+.alternative strong { font: 1.5rem/1.25 var(--numerals); display: block; }
+.alternative p { margin: .25rem 0 0; font-size: .875rem; }
+.fog { margin: 0 0 1.5rem; background: var(--panel); border-radius: 6px; padding: 1rem 1.25rem; }
+.fog figcaption { font-size: .875rem; color: var(--quiet); max-width: 42rem; }
+.fog svg { display: block; width: 100%; overflow: visible; }
+.fog text { font: 600 13px "Avenir Next", "Segoe UI", system-ui, sans-serif; fill: var(--ink); }
+.fog .safe { fill: #9fb4be; }
+.fog .late { fill: var(--stop); }
+.fog .axis { stroke: var(--line); stroke-width: 2; }
+.fog .walk { stroke: var(--rail); stroke-width: 6; }
+.fog .stop { fill: var(--panel); stroke: var(--rail); stroke-width: 3; }
+.fog .leaves { stroke: var(--ink); stroke-width: 2.5; }
+
+.table-wrap { overflow-x: auto; margin-bottom: 1.75rem; }
+table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+th { text-align: left; font-size: .875rem; color: var(--quiet); font-weight: 600; }
+th, td { padding: .5rem 1rem .5rem 0; border-bottom: 1px solid var(--line); }
+td { font-variant-numeric: tabular-nums; }
+td .late { color: var(--stop); }
+.history { margin: 0 0 1.5rem; padding: 0; list-style: none; }
+.history time { font: 1.0625rem/1 var(--numerals); margin-right: .625rem; }
+.mock { margin-top: 2.5rem; padding: 1rem 1.25rem; border: 2px dashed var(--caution); border-radius: 6px; }
+.mock p { margin: 0; font-size: .875rem; }
+.mock .actions { margin: .75rem 0 0; }
+@media (max-width: 32rem) {
+  /* Expected time already shows the delay, so make room for the last update. */
+  th:nth-child(2), td:nth-child(2) { display: none; }
+  table { white-space: normal; }
+  .board label { grid-template-columns: auto 3.75rem 1fr; }
+  .board .meta { grid-column: 3; text-align: left; margin-top: -.5rem; }
+}

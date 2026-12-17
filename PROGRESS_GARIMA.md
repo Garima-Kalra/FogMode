@@ -14,7 +14,7 @@
 - [x] Alert Lambda: deduplication, retry after failure, email text
 - [x] Evaluation: simulated journeys, real Dutch delays, messy-feed pipeline check
 - [x] `docs/risk-engine.md`
-- [ ] Frontend (mock mode first)
+- [x] Frontend: mock mode, and API mode checked locally against the real Trip, Ingest and Risk handlers on moto (not yet against deployed AWS)
 - [ ] `docs/demo.md`
 - [ ] Test on the deployed stack (nothing here has run on real AWS yet)
 
