@@ -18,7 +18,9 @@
 - [x] Implement Ingest Lambda (`src/ingest/handler.py`) + unit tests (`tests/test_ingest.py`).
 - [x] Implement fictional timetable seed (`simulator/timetable.py`, `scripts/seed_timetable.py`), simulator (`simulator/replay.py`), and integration tests (`tests/test_integration.py`).
 - [x] Write `docs/architecture.md`, `docs/deployment.md`, and update `README.md`.
-- [ ] **Pending PR/Merge:** Merge `feature/lavanya-platform` and `feature/garima-intelligence` after review, run combined test suite + `sam validate --lint` / `sam build`, and deploy only with explicit approval.
+- [x] Updated `simulator/timetable.py`, `scripts/seed_timetable.py`, and `simulator/replay.py` with relative-to-now scheduling (`--relative`/`--live`), `--run-id` isolation, and `--clear` table reset per Garima's live demo requirements.
+- [x] Reviewed `origin/feature/garima-intelligence` (`pendingAlert` outbox contract, Risk/Alert/Evaluation/Frontend integration) — compatible with Lavanya's SAM IAM & API shapes.
+- [ ] **Pending:** Merge `feature/garima-intelligence` and updated `feature/lavanya-platform` into `main`, run full combined `pytest` + `sam build`, and run approved `sam deploy`.
 
 ## Decisions & Assumptions
 - SAM packaging uses `CodeUri: src/` so `common/` is packaged with every Lambda without custom layers; handler paths are `<pkg>.handler.lambda_handler`.
