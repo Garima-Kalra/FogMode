@@ -166,3 +166,73 @@ def test_all_simulator_scenarios_generate_valid_envelopes_deterministically() ->
             assert evt["source"] == "fogmode.feed"
             assert evt["detail-type"] == "TrainUpdate"
             assert evt["detail"]["eventTime"].endswith("Z")
+
+
+@mock_aws
+def test_relative_timetable_run_id_clear_and_live_replay() -> None:
+    ddb = boto3.resource("dynamodb", region_name="us-east-1")
+    _provision_platform_tables(ddb)
+
+    # Seed stale TrainState from an earlier run for T101
+    ddb.Table("fogmode-train-state").put_item(
+        Item={
+            "trainId": "T101",
+            "expectedArrival": "2026-12-18T08:50:00Z",
+            "expectedDeparture": "2026-12-18T08:55:00Z",
+            "platform": "2",
+            "eventTime": "2026-12-18T23:59:00Z",
+            "eventId": "old-evt",
+        }
+    )
+
+    # Anchor near midnight (23:45 UTC) -> +30 min rolls cleanly into next UTC date
+    anchor = datetime(2026, 12, 18, 23, 45, 12, tzinfo=timezone.utc)
+    seeded = seed_timetable(
+        "fogmode-timetable",
+        relative_to=anchor,
+        start_in_minutes=30,
+        clear_tables=True,
+        train_state_table="fogmode-train-state",
+        ddb_resource=ddb,
+    )
+    assert len(seeded) == 12
+    assert ddb.Table("fogmode-train-state").scan()["Count"] == 0
+
+    by_id = {item["trainId"]: item for item in seeded}
+    assert by_id["T101"]["scheduledArrival"] == "2026-12-19T00:15:00Z"
+    assert by_id["T102"]["scheduledDeparture"] == "2026-12-19T00:35:00Z"
+
+    # Live replay using the seeded timetable keeps eventTime <= now and fresh (~seconds old)
+    replay_now = datetime(2026, 12, 18, 23, 50, 0, tzinfo=timezone.utc)
+    events = generate_scenario_events(
+        "delay",
+        timetable_items=seeded,
+        live_clock=True,
+        now=replay_now,
+    )
+    assert len(events) == 3
+    assert events[0]["detail"]["eventTime"] == "2026-12-18T23:49:50Z"
+    assert events[1]["detail"]["eventTime"] == "2026-12-18T23:49:54Z"
+    assert events[2]["detail"]["eventTime"] == "2026-12-18T23:49:58Z"
+    assert events[1]["detail"]["expectedArrival"] == "2026-12-19T00:30:00Z"
+    assert events[2]["detail"]["expectedArrival"] == "2026-12-19T00:37:00Z"
+
+    # Isolated run_id suffixes all trainIds without touching T101
+    isolated = seed_timetable(
+        "fogmode-timetable",
+        relative_to=anchor,
+        start_in_minutes=30,
+        run_id="demo2",
+        ddb_resource=ddb,
+    )
+    isolated_ids = {item["trainId"] for item in isolated}
+    assert "T101-demo2" in isolated_ids
+    assert "T102-demo2" in isolated_ids
+    demo2_events = generate_scenario_events(
+        "delay",
+        timetable_items=isolated,
+        live_clock=True,
+        now=replay_now,
+        run_id="demo2",
+    )
+    assert all(evt["detail"]["trainId"] == "T101-demo2" for evt in demo2_events)

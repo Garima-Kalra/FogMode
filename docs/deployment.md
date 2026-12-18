@@ -33,15 +33,20 @@ sam deploy --guided
 
 Record the stack outputs (`ApiUrl`, `EventBusName`, `SnsTopicArn`, `TimetableTableName`, `Region`).
 
-## 4. Seed Fictional Timetable
+## 4. Seed Fictional Timetable (Relative to Now for Live Demos)
 
-Use the `TimetableTableName` output from the stack:
+Use the `TimetableTableName` and `TrainStateTableName` outputs from the stack.
+Pass `--relative --clear` so `T101` arrives 30 minutes from now (works at any time of day) and any stale `TrainState` / `Timetable` rows from earlier runs are cleared first:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\seed_timetable.py `
   --table <TimetableTableName> `
+  --train-state-table <TrainStateTableName> `
+  --relative --start-in 30 --clear `
   --region <Region>
 ```
+
+*(Alternatively, pass `--run-id demo2` to create isolated `T101-demo2`..`T118-demo2` services without clearing earlier runs.)*
 
 Check seeded services via the deployed API:
 
@@ -53,7 +58,7 @@ curl "<ApiUrl>/trains?station=CENTRAL"
 
 **Privacy rule:** Never attach an unfiltered email subscription to `AlertsTopic`, or that subscriber will receive alerts for every demo trip.
 
-1. Register a trip via `POST <ApiUrl>/trips` and note the returned `tripId`.
+1. Register a trip via `POST <ApiUrl>/trips` (or via `frontend/` after pasting `<ApiUrl>` into `frontend/config.js`) and note the returned `tripId`.
 2. Subscribe the passenger email with a `tripId` filter policy:
 
 ```powershell
@@ -66,19 +71,25 @@ aws sns subscribe `
 ```
 
 3. Open the passenger's email inbox and **confirm the AWS SNS subscription** (`PendingConfirmation` -> confirmed).
-4. Wait ~15–30 seconds for SNS filter policy propagation before starting the live replay.
+4. Wait ~30 seconds for SNS filter policy propagation before starting the live replay.
 
 *(Alternative if subscribed first without attributes: run `aws sns set-subscription-attributes --subscription-arn <SubArn> --attribute-name FilterPolicy --attribute-value '{"tripId":["<tripId>"]}'` and set `FilterPolicyScope` to `MessageAttributes`.)*
 
 ## 6. Run Synthetic Feed Replay
 
+Pass `--live` and `--timetable-table` so `eventTime` is stamped fresh relative to `now` and delays match the seeded timetable:
+
 ```powershell
 .\.venv\Scripts\python.exe simulator\replay.py `
-  --scenario mixed `
+  --scenario delay `
+  --train-id T101 `
+  --timetable-table <TimetableTableName> `
   --bus <EventBusName> `
-  --interval 2 `
+  --live --interval 2 `
   --region <Region>
 ```
+
+*(If you seeded with `--run-id demo2`, pass `--run-id demo2` here as well.)*
 
 ## 7. Cleanup
 
