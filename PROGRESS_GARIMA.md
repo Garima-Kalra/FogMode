@@ -14,17 +14,19 @@
 - [x] Alert Lambda: deduplication, retry after failure, email text
 - [x] Evaluation: simulated journeys, real Dutch delays, messy-feed pipeline check
 - [x] `docs/risk-engine.md`
-- [x] Frontend: mock mode, and API mode checked locally against the real Trip, Ingest and Risk handlers on moto (not yet against deployed AWS)
-- [ ] `docs/demo.md`
-- [ ] Test on the deployed stack (nothing here has run on real AWS yet)
+- [x] Frontend: mock mode, and API mode checked against the real handlers on moto and on the deployed stack
+- [x] `docs/demo.md`
+- [x] Merged into `main` (`01273c1`); 100 tests pass on the combined code (Lavanya, 2026-12-18)
+- [x] Live test on AWS (`fogmode-dev`, ap-southeast-2), run by Lavanya on 2026-12-18: trip registered from the frontend, `delay` replay gave ON_TRACK (0.04%) → AT_RISK → LIKELY_MISSED (99.2%, margin −7 min) with T104 suggested, and both alert emails arrived
+- [ ] Record the demo, then ask Lavanya to run `sam delete`
 
 ## Contract changes
-- Added optional `Trips.pendingAlert` and let `SCHEDULED_CHECK` resend it (Sections 3.2 and 6.5). Lavanya agreed on 2026-12-17.
+- Added optional `Trips.pendingAlert` and let `SCHEDULED_CHECK` resend it (Sections 3.2 and 6.5). Lavanya reviewed it and merged it into `main` on 2026-12-18.
 - Note: Alert Lambda resets `AlertLog.createdAt` when it retries an old attempt.
 
 ## Integration Requirements (Requests for Lavanya / Shared Infra)
 _Record any needed SAM permissions, environment variables, or shared dependency additions here before modifying shared files._
 
-No new environment variables, IAM permissions or dependencies are needed. Two requests about demo data:
+No new environment variables, IAM permissions or dependencies are needed. Two requests about demo data, both fixed by Lavanya on `main` (`55ff152`: relative-to-now timetable, live timestamps, `--run-id` and `--clear`):
 1. **Simulator times are fixed to the timetable.** T101 events are always stamped 08:30-08:45 UTC. Run later, they look old: the `delay` scenario gives P(miss) 0.68 instead of 0.99 when the update is 56 minutes old, so `LIKELY_MISSED` never fires. Replaying a scenario for the same date is rejected as duplicate. Please make timetable and event times relative to the current time.
 2. **Train IDs repeat every day.** `TrainState` from yesterday's T101 would be applied to today's trip. Please use dated IDs (`T101-20261217`) or clear the tables before each demo.
