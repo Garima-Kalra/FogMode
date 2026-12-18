@@ -18,6 +18,8 @@
 - [x] `docs/demo.md`
 - [x] Merged into `main` (`01273c1`); 100 tests pass on the combined code (Lavanya, 2026-12-18)
 - [x] Live test on AWS (`fogmode-dev`, ap-southeast-2), run by Lavanya on 2026-12-18: trip registered from the frontend, `delay` replay gave ON_TRACK (0.04%) → AT_RISK → LIKELY_MISSED (99.2%, margin −7 min) with T104 suggested, and both alert emails arrived
+- [x] Frontend redesigned in an operator style (departure boards, itinerary, key figures, status log); checked in headless Chrome, desktop and 390 px
+- [ ] Lavanya reviews and deploys the email auto-subscribe
 - [ ] Record the demo, then ask Lavanya to run `sam delete`
 
 ## Contract changes
@@ -27,32 +29,19 @@
 ## Integration Requirements (Requests for Lavanya / Shared Infra)
 _Record any needed SAM permissions, environment variables, or shared dependency additions here before modifying shared files._
 
-### Request 3 (open): subscribe the passenger's email automatically
-Today the email typed in the form is saved but not used. Alerts reach only addresses someone subscribed by hand with `aws sns subscribe`. Proposal:
+### Request 3: subscribe the passenger's email automatically (written by Garima, needs Lavanya's review and a redeploy)
+Garima chose to make this change in Lavanya's files herself on 2026-12-18. Lavanya should review it before deploying.
+- `src/trip/handler.py`: after the trip is saved, `POST /trips` subscribes the email to the alerts topic with a `tripId` filter. If the email is already subscribed and confirmed (an earlier trip), it adds the new `tripId` to that subscription's filter instead, because SNS keeps one subscription per email per topic. A still-unconfirmed email is left alone (logged). Failures are logged and never fail the request.
+- `template.yaml`: `TripFunction` gets `sns:Subscribe` and `sns:ListSubscriptionsByTopic` on `AlertsTopic`, and `sns:Get/SetSubscriptionAttributes` on `"*"` (AWS lists the topic only as an optional resource for those two actions).
+- `docs/contracts.md`: Section 5.1 (new "Email Subscription Behavior") and Section 8.3.
+- `tests/test_trip.py`: 5 new tests (new subscription, second trip with the same email, race with another request, unconfirmed email, SNS failure). Full suite: 105 passed.
+- Not yet run on AWS. After deploy, check: register a trip, the AWS confirmation email arrives, and alerts arrive after confirming.
 
-1. **`src/trip/handler.py`**: after `transact_write_items` succeeds, subscribe the email with a `tripId` filter. Best-effort: if it fails, log it and still return 201, the same as the `TRIP_CREATED` invoke.
-   ```python
-   def _subscribe_email(sns_client, topic_arn, email, trip_id):
-       try:
-           sns_client.subscribe(
-               TopicArn=topic_arn,
-               Protocol="email",
-               Endpoint=email,
-               Attributes={
-                   "FilterPolicy": json.dumps({"tripId": [trip_id]}),
-                   "FilterPolicyScope": "MessageAttributes",
-               },
-           )
-       except ClientError:
-           logger.exception("Email subscription failed for trip %s", trip_id)
-   ```
-2. **`template.yaml`**: allow `sns:Subscribe` on `!Ref AlertsTopic` for `TripFunction`. `SNS_TOPIC_ARN` is already a global variable.
-3. **Docs**: one line in `docs/contracts.md` (POST /trips subscribes the email; the passenger must click AWS's confirmation link before alerts arrive).
-
-Things to know:
-- The passenger still has to click the AWS confirmation email. AWS requires this, and it also stops anyone subscribing someone else's address.
-- SNS allows one subscription per email per topic. I expect a second trip with the same email to be refused with "already exists with different attributes". For the demo, use one trip per email. To support more, add the new `tripId` to the existing subscription's filter policy.
-- Tests: mock `sns_client.subscribe` in `tests/test_trip.py` and check that a failure still returns 201.
+### Request 4: host the frontend on S3 + CloudFront (written by Garima, needs Lavanya's review and a redeploy)
+- `template.yaml`: private `FrontendBucket`, `FrontendOriginAccessControl`, `FrontendDistribution` (HTTPS, managed CachingDisabled policy), `FrontendBucketPolicy` (CloudFront only); outputs `FrontendUrl`, `FrontendBucketName`.
+- `scripts/deploy_frontend.py`: uploads `frontend/` with correct content types and a generated `config.js` holding `ApiUrl`; `--mock` for a mock-only site; `--empty` before `sam delete`. Tests: `tests/test_deploy_frontend.py` (3).
+- `docs/deployment.md`: Section 3.1 (publish) and Section 7 (empty the bucket before `sam delete`).
+- Not run on AWS; `sam validate` was not available locally (template only checked to parse).
 
 ### Earlier requests
 No new environment variables, IAM permissions or dependencies are needed. Two requests about demo data, both fixed by Lavanya on `main` (`55ff152`: relative-to-now timetable, live timestamps, `--run-id` and `--clear`):

@@ -31,7 +31,17 @@ sam build
 sam deploy --guided
 ```
 
-Record the stack outputs (`ApiUrl`, `EventBusName`, `SnsTopicArn`, `TimetableTableName`, `Region`).
+Record the stack outputs (`ApiUrl`, `FrontendUrl`, `EventBusName`, `SnsTopicArn`, `TimetableTableName`, `Region`).
+
+### 3.1 Publish the Frontend (S3 + CloudFront)
+
+The stack creates a private S3 bucket served over HTTPS by CloudFront. Upload the files after every deploy or frontend change. The script writes `config.js` with the stack's `ApiUrl`, so the committed `frontend/config.js` stays empty:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\deploy_frontend.py --stack-name fogmode-dev --region <Region>
+```
+
+It prints the `FrontendUrl` (`https://<id>.cloudfront.net`). The first deploy of the distribution takes several minutes. Pass `--mock` to publish a mock-only site that never calls the API.
 
 ## 4. Seed Fictional Timetable (Relative to Now for Live Demos)
 
@@ -93,8 +103,9 @@ Pass `--live` and `--timetable-table` so `eventTime` is stamped fresh relative t
 
 ## 7. Cleanup
 
-Delete the CloudFormation stack and all provisioned DynamoDB tables, Lambdas, Scheduler, bus, and SNS topic:
+Empty the frontend bucket first (CloudFormation cannot delete a bucket that still holds files), then delete the CloudFormation stack and all provisioned DynamoDB tables, Lambdas, Scheduler, bus, SNS topic, S3 bucket and CloudFront distribution:
 
 ```powershell
+.\.venv\Scripts\python.exe scripts\deploy_frontend.py --stack-name fogmode-dev --region <Region> --empty
 sam delete --stack-name fogmode-dev --region <Region>
 ```

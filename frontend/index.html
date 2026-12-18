@@ -3,100 +3,158 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Fog Mode: will you make your connection?</title>
+  <title>Fog Mode · Connection monitor</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="top">
-    <a class="brand" href="#">Fog Mode</a>
-    <p class="sim">Simulation with fictional trains<span id="mode"></span></p>
+  <header class="bar">
+    <div class="bar-inner">
+      <a class="brand" href="#"><span class="brand-mark" aria-hidden="true"></span>Fog Mode</a>
+      <nav class="bar-nav" aria-label="Main">
+        <a href="#" id="nav-new">Monitor a connection</a>
+      </nav>
+      <div class="bar-meta">
+        <span id="env" class="env"></span>
+        <span class="utc"><span id="utc-clock">--:--:--</span> UTC</span>
+      </div>
+    </div>
   </header>
 
   <main>
     <p id="problem" class="problem" role="alert" hidden></p>
 
+    <!-- Registration -->
     <section id="register" hidden>
-      <h1>Will you make your connection?</h1>
-      <p class="lead">Pick your two trains. We'll watch them and email you if the change gets tight. Times are UTC.</p>
+      <div class="page-head">
+        <h1>Monitor a connection</h1>
+        <p class="sub">Select the arriving and connecting services. Times in UTC.</p>
+      </div>
 
       <form id="trip-form">
-        <label id="station-field" class="field" hidden>Change at
-          <select id="station"></select>
-        </label>
-        <fieldset>
-          <legend>Train you arrive on</legend>
-          <div id="first-trains" class="board"></div>
-        </fieldset>
-        <fieldset>
-          <legend>Train you change to</legend>
-          <div id="second-trains" class="board"></div>
-        </fieldset>
-        <div class="pair">
-          <label class="field">Email for alerts
-            <input id="email" type="email" autocomplete="email" required placeholder="you@example.com">
+        <div class="form-row">
+          <label id="station-field" class="field">Interchange station
+            <select id="station"></select>
           </label>
-          <label class="field">Walk between platforms (minutes)
+          <label class="field field-narrow">Transfer time (min)
             <input id="walk" type="number" min="0" max="60" step="1" value="5" required>
           </label>
+          <label class="field">Email for alerts
+            <input id="email" type="email" autocomplete="email" required placeholder="name@example.com">
+          </label>
         </div>
-        <button class="primary" type="submit">Watch this connection</button>
+
+        <div class="boards">
+          <fieldset class="panel">
+            <legend class="panel-head"><span class="step">1</span>Arriving service <span id="arr-station" class="panel-note"></span></legend>
+            <div class="board-wrap">
+              <table class="board">
+                <thead><tr><th scope="col"><span class="sr">Select</span></th><th scope="col">Arr</th><th scope="col">Exp</th><th scope="col">Service</th><th scope="col">From</th><th scope="col">Plat</th></tr></thead>
+                <tbody id="first-trains"></tbody>
+              </table>
+            </div>
+          </fieldset>
+
+          <fieldset class="panel">
+            <legend class="panel-head"><span class="step">2</span>Connecting service <span id="dep-station" class="panel-note"></span></legend>
+            <div class="board-wrap">
+              <table class="board">
+                <thead><tr><th scope="col"><span class="sr">Select</span></th><th scope="col">Dep</th><th scope="col">Exp</th><th scope="col">Service</th><th scope="col">To</th><th scope="col">Plat</th></tr></thead>
+                <tbody id="second-trains"></tbody>
+              </table>
+            </div>
+          </fieldset>
+        </div>
+
+        <div class="form-foot">
+          <button class="primary" type="submit">Start monitoring</button>
+          <p class="hint" id="email-hint">AWS sends a confirmation email to this address. Alerts are sent only after you confirm.</p>
+        </div>
       </form>
     </section>
 
+    <!-- Monitoring -->
     <section id="dashboard" hidden>
-      <div class="verdict" id="verdict">
-        <p class="route" id="route"></p>
-        <h1 id="state" aria-live="polite"></h1>
-        <p class="lead" id="summary"></p>
+      <div class="page-head">
+        <p class="crumb" id="route"></p>
+        <h1 class="sr">Connection status</h1>
+      </div>
+
+      <div class="status" id="status">
+        <div class="status-main">
+          <span class="status-code" id="state" aria-live="polite"></span>
+          <p class="status-text" id="summary"></p>
+        </div>
+        <dl class="figures">
+          <div><dt>P(miss)</dt><dd id="fig-p">–</dd></div>
+          <div><dt>Transfer margin</dt><dd id="fig-margin">–</dd></div>
+          <div><dt>Transfer time</dt><dd id="fig-walk">–</dd></div>
+          <div><dt>Last feed update</dt><dd id="fig-age">–</dd></div>
+        </dl>
       </div>
 
       <div id="alternative" class="alternative" hidden></div>
 
-      <figure class="fog">
-        <div id="chart"></div>
-        <figcaption id="chart-caption"></figcaption>
-      </figure>
+      <div class="grid">
+        <section class="panel">
+          <h2 class="panel-head">Journey</h2>
+          <ol class="itinerary" id="itinerary"></ol>
+        </section>
 
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>Train</th><th>Scheduled</th><th>Expected</th><th>Platform</th><th>Last update</th></tr>
-          </thead>
-          <tbody id="train-rows"></tbody>
-        </table>
+        <section class="panel">
+          <h2 class="panel-head">Arrival at platform, estimated</h2>
+          <figure class="fog">
+            <div id="chart"></div>
+            <figcaption id="chart-caption"></figcaption>
+          </figure>
+        </section>
       </div>
 
-      <div class="pair">
-        <div>
-          <h2>Changes since you opened this page</h2>
-          <ol id="history" class="history"></ol>
-        </div>
-        <div>
-          <h2>Email alerts</h2>
-          <p id="email-note">The demo team adds your address, then AWS emails you a confirmation link. Alerts start only after you click it.</p>
-          <p class="quiet">Trip <code id="trip-id"></code></p>
-        </div>
-      </div>
+      <div class="grid">
+        <section class="panel">
+          <h2 class="panel-head">Status log <span class="panel-note">since this page was opened</span></h2>
+          <div class="board-wrap">
+            <table class="log">
+              <thead><tr><th scope="col">Time</th><th scope="col">Status</th><th scope="col">P(miss)</th><th scope="col">Margin</th></tr></thead>
+              <tbody id="history"></tbody>
+            </table>
+          </div>
+        </section>
 
-      <div class="actions">
-        <button id="stop" type="button">Stop watching</button>
-        <a class="button" href="#">Watch another trip</a>
+        <section class="panel">
+          <h2 class="panel-head">Alerts</h2>
+          <dl class="facts">
+            <div><dt>Channel</dt><dd>Email (Amazon SNS)</dd></div>
+            <div><dt>Sent on</dt><dd>Status change only</dd></div>
+            <div><dt>Monitoring</dt><dd id="lifecycle"></dd></div>
+            <div><dt>Last evaluated</dt><dd id="checked"></dd></div>
+            <div><dt>Trip ID</dt><dd><code id="trip-id"></code></dd></div>
+          </dl>
+          <p class="hint" id="email-note">Alerts are sent only after the address confirms the AWS subscription email.</p>
+          <div class="actions">
+            <button id="stop" type="button">Stop monitoring</button>
+            <a class="button" href="#">New connection</a>
+          </div>
+        </section>
       </div>
-      <p class="quiet" id="checked"></p>
     </section>
 
-    <aside id="mock-controls" class="mock" hidden>
-      <h2>Mock controls</h2>
-      <p>These stand in for the live train feed.</p>
+    <aside id="mock-controls" class="panel mock" hidden>
+      <h2 class="panel-head">Simulator <span class="panel-note">mock mode only, stands in for the train feed</span></h2>
       <div class="actions">
-        <button type="button" data-delay="0">Train on time</button>
-        <button type="button" data-delay="12">12 min late</button>
-        <button type="button" data-delay="14">14 min late</button>
-        <button type="button" data-delay="22">22 min late</button>
-        <button type="button" data-skip="5">5 min with no updates</button>
+        <span class="label">Delay arriving service</span>
+        <button type="button" data-delay="0">On time</button>
+        <button type="button" data-delay="12">+12</button>
+        <button type="button" data-delay="14">+14</button>
+        <button type="button" data-delay="22">+22</button>
+        <span class="label">Feed</span>
+        <button type="button" data-skip="5">No updates for 5 min</button>
       </div>
     </aside>
   </main>
+
+  <footer class="foot">
+    <p>Simulated network with a fictional timetable. Not connected to any railway operator. All times UTC.</p>
+  </footer>
 
   <script src="config.js"></script>
   <script src="api.js"></script>

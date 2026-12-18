@@ -203,6 +203,20 @@ Resources:
               Action:
                 - lambda:InvokeFunction
               Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-risk"
+            - Sid: SubscribePassengerEmail
+              Effect: Allow
+              Action:
+                - sns:Subscribe
+                - sns:ListSubscriptionsByTopic
+              Resource: !Ref AlertsTopic
+            # Adds a later trip to an email's existing filter. AWS lists "topic" only as an
+            # optional resource for these two actions, so the topic ARN may not match: use "*".
+            - Sid: UpdatePassengerSubscriptionFilter
+              Effect: Allow
+              Action:
+                - sns:GetSubscriptionAttributes
+                - sns:SetSubscriptionAttributes
+              Resource: "*"
       Events:
         CreateTrip:
           Type: Api
@@ -365,7 +379,77 @@ Resources:
         RoleArn: !GetAtt RiskSchedulerRole.Arn
         Input: '{"trigger":"SCHEDULED_CHECK"}'
 
+  # ---------------------------------------------------------------------------
+  # Frontend hosting: private S3 bucket served over HTTPS by CloudFront (OAC).
+  # Files are uploaded after deploy by scripts/deploy_frontend.py, which also
+  # writes config.js with ApiUrl. Empty the bucket (--empty) before sam delete.
+  # ---------------------------------------------------------------------------
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  FrontendOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-frontend-oac"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  FrontendDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub "${AWS::StackName} frontend"
+        DefaultRootObject: index.html
+        HttpVersion: http2
+        PriceClass: PriceClass_All
+        Origins:
+          - Id: FrontendS3
+            DomainName: !GetAtt FrontendBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt FrontendOriginAccessControl.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+        DefaultCacheBehavior:
+          TargetOriginId: FrontendS3
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          # AWS managed policy "CachingDisabled": a re-upload shows at once, no invalidation needed.
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+
+  FrontendBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FrontendBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowCloudFrontRead
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub "${FrontendBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${FrontendDistribution}"
+
 Outputs:
+  FrontendUrl:
+    Description: Public HTTPS address of the frontend (CloudFront)
+    Value: !Sub "https://${FrontendDistribution.DomainName}"
+  FrontendBucketName:
+    Description: S3 bucket holding the frontend files
+    Value: !Ref FrontendBucket
   ApiUrl:
     Description: Base URL for the Fog Mode REST API
     Value: !Sub "https://${FogModeApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}"

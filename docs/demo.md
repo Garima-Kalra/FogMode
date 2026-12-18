@@ -1,6 +1,6 @@
 # Fog Mode — Demo Script
 
-About 6 minutes. **Garima** drives the browser and explains the risk engine. **Lavanya** runs the terminal (seed, subscribe, replay) and explains the platform.
+About 6 minutes. **Garima** drives the browser and explains the risk engine. **Lavanya** runs the terminal (seed and replay) and explains the platform.
 
 Stack: `fogmode-dev` in `ap-southeast-2`. Get the outputs (`ApiUrl`, `EventBusName`, `SnsTopicArn`, `TimetableTableName`, `TrainStateTableName`) with:
 
@@ -38,18 +38,18 @@ The timetable is relative to the moment you seed it, and the scheduler stops che
      --table <TimetableTableName> --train-state-table <TrainStateTableName> `
      --relative --start-in 30 --clear --region ap-southeast-2
    ```
-2. **Open the frontend** (Garima). Put the ApiUrl in `frontend/config.js`, then open `frontend/index.html`. Check that the header does not say "Mock data, not connected to AWS".
-3. **Register the trip**: change at CENTRAL, first train T101, second train T102, walk 5 minutes. Copy the `tripId`.
-4. **Subscribe the demo email** with a `tripId` filter (Lavanya), as in `docs/deployment.md` Section 5. Click the confirmation link in the inbox, then wait 30 seconds.
-5. **Check the page** shows ON_TRACK, and that the subscription shows as confirmed in the SNS console.
+2. **Open the frontend** (Garima) at the `FrontendUrl` stack output (`https://<id>.cloudfront.net`). Check that the header badge says LIVE API, not MOCK DATA.
+3. **Register the trip**: interchange Central, arriving T101, connecting T102, transfer time 5 min, the demo email address. The trip ID is shown in the Alerts panel.
+4. **Confirm the email.** Registering the trip subscribes the email automatically, and AWS sends a confirmation email. Click the link, then wait 30 seconds. If no email arrives, Lavanya subscribes it by hand as in `docs/deployment.md` Section 5.
+5. **Check the page** shows CONNECTION OK.
 6. Have the inbox open in a second window.
 
-**Backup if AWS fails:** open `frontend/index.html?mock=1` and use the mock controls (on time, 12, 14, 22 min late, 5 min with no updates). Keep screenshots of the two emails from the live test ready.
+**Backup if AWS fails:** open the FrontendUrl with `?mock=1` (or the local `frontend/index.html?mock=1`) and use the Simulator panel (On time, +12, +14, +22, No updates for 5 min). Keep screenshots of the two emails from the live test ready.
 
 ## Script
 
 ### 1. The problem (30 s) — Garima
-*Show: the registered trip, ON_TRACK.*
+*Show: the registered trip, CONNECTION OK.*
 
 > "You're changing trains at CENTRAL with fifteen minutes to spare. Your first train starts running late. Today you find out you've missed the connection when you get to the platform. Fog Mode watches both trains and tells you early, with a backup train."
 
@@ -65,7 +65,7 @@ The timetable is relative to the moment you seed it, and the scheduler stops che
   --timetable-table <TimetableTableName> --bus <EventBusName> `
   --live --interval 2 --region ap-southeast-2
 ```
-*Show: the page moving to AT_RISK, then LIKELY_MISSED, the chart and the "changes since you opened this page" list. Then the inbox.*
+*Show: the status banner moving to CONNECTION AT RISK, then CONNECTION LIKELY MISSED, the P(miss) and margin figures, the Journey panel, the Status log and the Alternative connection. Then the inbox.*
 
 > "T101 is now 15 minutes late. The slack is gone, so it's a coin flip: about 50%. We email at that point. At 22 minutes late you'd arrive 7 minutes after T102 leaves, so we're 99% sure you'll miss it. The second email suggests T104, the next train to NORTHGATE, with 23 minutes to spare."
 
@@ -103,4 +103,4 @@ The timetable is relative to the moment you seed it, and the scheduler stops che
 
 ## After the demo
 
-Tell Lavanya you're done so she can run `sam delete --stack-name fogmode-dev --region ap-southeast-2`. Empty `apiBaseUrl` in `frontend/config.js` again, so the page goes back to mock mode.
+Tell Lavanya you're done. She empties the frontend bucket (`scripts/deploy_frontend.py --empty`), then runs `sam delete --stack-name fogmode-dev --region ap-southeast-2`.
