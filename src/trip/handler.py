@@ -149,6 +149,73 @@ def _batch_get_train_states(
     return states
 
 
+def _find_email_subscription(sns_client: Any, topic_arn: str, email: str) -> str | None:
+    """Return the ARN of this email's subscription on the topic, if there is one."""
+    paginator = sns_client.get_paginator("list_subscriptions_by_topic")
+    for page in paginator.paginate(TopicArn=topic_arn):
+        for sub in page.get("Subscriptions", []):
+            if sub.get("Protocol") == "email" and (sub.get("Endpoint") or "").lower() == email.lower():
+                return sub.get("SubscriptionArn")
+    return None
+
+
+def _ensure_trip_in_filter(sns_client: Any, subscription_arn: str, trip_id: str) -> None:
+    """Add trip_id to the subscription's tripId filter unless it is already there."""
+    attrs = sns_client.get_subscription_attributes(SubscriptionArn=subscription_arn)["Attributes"]
+    policy = json.loads(attrs.get("FilterPolicy") or "{}")
+    trip_ids = list(policy.get("tripId", []))
+    if trip_id in trip_ids:
+        return
+    trip_ids.append(trip_id)
+    sns_client.set_subscription_attributes(
+        SubscriptionArn=subscription_arn,
+        AttributeName="FilterPolicy",
+        AttributeValue=json.dumps({"tripId": trip_ids}),
+    )
+    if attrs.get("FilterPolicyScope") != "MessageAttributes":
+        sns_client.set_subscription_attributes(
+            SubscriptionArn=subscription_arn,
+            AttributeName="FilterPolicyScope",
+            AttributeValue="MessageAttributes",
+        )
+
+
+def _subscribe_email(sns_client: Any, topic_arn: str, email: str, trip_id: str) -> None:
+    """Subscribe the passenger's email to alerts for this trip only.
+
+    AWS then emails a confirmation link; alerts arrive only after it is clicked.
+    SNS keeps one subscription per email per topic. Subscribing an email that already
+    has one would either be refused or replace its filter, dropping the earlier trips,
+    so we look for an existing subscription first and add this tripId to its filter.
+    """
+    existing_arn = _find_email_subscription(sns_client, topic_arn, email)
+    if existing_arn is None:
+        try:
+            sns_client.subscribe(
+                TopicArn=topic_arn,
+                Protocol="email",
+                Endpoint=email,
+                Attributes={
+                    "FilterPolicy": json.dumps({"tripId": [trip_id]}),
+                    "FilterPolicyScope": "MessageAttributes",
+                },
+            )
+            return
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") != "InvalidParameter":
+                raise
+            # Another request subscribed this email after we looked: update that one.
+            existing_arn = _find_email_subscription(sns_client, topic_arn, email)
+
+    if not existing_arn or not existing_arn.startswith("arn:"):
+        # "PendingConfirmation": the passenger has not clicked the link for an earlier trip.
+        logger.warning(
+            "Email for trip %s has an unconfirmed subscription; this trip was not added", trip_id
+        )
+        return
+    _ensure_trip_in_filter(sns_client, existing_arn, trip_id)
+
+
 def _handle_post_trips(
     event: dict[str, Any],
     cfg: Config,
@@ -156,6 +223,7 @@ def _handle_post_trips(
     ddb_client: Any,
     lambda_client: Any,
     now_fn: Callable[[], datetime],
+    sns_client: Any = None,
 ) -> dict[str, Any]:
     try:
         payload = _parse_json_body(event)
@@ -281,6 +349,12 @@ def _handle_post_trips(
             },
         ]
     )
+
+    if cfg.sns_topic_arn:
+        try:
+            _subscribe_email(sns_client or boto3.client("sns"), cfg.sns_topic_arn, email, trip_id)
+        except Exception as exc:  # noqa: BLE001 - best-effort; the trip is already saved
+            logger.warning("Best-effort email subscription failed for trip %s: %s", trip_id, exc)
 
     if cfg.risk_function_name:
         try:
@@ -491,6 +565,7 @@ def lambda_handler(
     ddb_resource: Any = None,
     ddb_client: Any = None,
     lambda_client: Any = None,
+    sns_client: Any = None,
     now_fn: Callable[[], datetime] = _utc_now,
 ) -> dict[str, Any]:
     """Handle API Gateway requests for /trips and /trains.
@@ -509,7 +584,9 @@ def lambda_handler(
 
     try:
         if method == "POST" and resource.rstrip("/") == "/trips":
-            return _handle_post_trips(event, cfg, ddb_resource, ddb_client, lambda_client, now_fn)
+            return _handle_post_trips(
+                event, cfg, ddb_resource, ddb_client, lambda_client, now_fn, sns_client
+            )
 
         if method == "GET" and resource.rstrip("/") == "/trains":
             return _handle_get_trains(event, cfg, ddb_resource)

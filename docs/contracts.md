@@ -243,6 +243,8 @@ Standard error response body (`400`, `404`, `500`):
 ```
 - **Initial Evaluation Behavior:**
   Trip Lambda writes `Trips` (`state="ON_TRACK"`, `stateVersion=1`, `evaluationRevision=0`, `pMiss=None`, `connectionMargin=None`, `lifecycleStatus="ACTIVE"`) and two `TripsByTrain` rows atomically via `TransactWriteItems`, then best-effort asynchronously invokes Risk Lambda with `{"trigger": "TRIP_CREATED", "tripId": "<tripId>"}` (if `RISK_FUNCTION_NAME` is configured; failure to invoke does not fail `POST /trips`, leaving `pMiss` as `null` until scheduled/event evaluation).
+- **Email Subscription Behavior:**
+  Before the Risk invoke, Trip Lambda best-effort subscribes `email` to `SNS_TOPIC_ARN` (`Protocol="email"`) with filter `{"tripId": ["<tripId>"]}` and `FilterPolicyScope="MessageAttributes"`. SNS keeps one subscription per email per topic, so if the email already has a confirmed subscription, Trip Lambda adds the new `tripId` to its filter instead of subscribing again; if that subscription is still `PendingConfirmation`, the new trip is not added (logged). A subscription failure does not fail `POST /trips`. AWS emails a confirmation link; alerts are delivered only after the passenger clicks it.
 
 ### 5.2 `GET /trips/{tripId}`
 - **Response (`200 OK`):**
@@ -429,7 +431,7 @@ Invoked ONLY when a conditional `UpdateItem` transitions `state` (`oldState != n
    }
    ```
 3. **Passenger Subscription & Filter Policy:**
-   - Each demo passenger email is subscribed with `Protocol="email"` and an attribute filter policy scoped strictly to their `tripId`:
+   - Trip Lambda subscribes each passenger email on `POST /trips` (Section 5.1), with `Protocol="email"` and an attribute filter policy scoped strictly to their `tripId` (one email registered for several trips gets one subscription listing all of them):
      ```json
      {"tripId": ["<tripId>"]}
      ```

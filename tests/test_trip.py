@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 from moto import mock_aws
 
 from common.contracts import make_departure_train_key
@@ -354,3 +355,132 @@ def test_get_trains_and_patch_trip_status() -> None:
         None,
     )
     assert missing_patch["statusCode"] == 404
+
+
+# --- Email subscription on POST /trips ------------------------------------------------
+
+TOPIC_ARN = "arn:aws:sns:us-east-1:123456789012:fogmode-alerts"
+FIXED_NOW = lambda: datetime(2026, 12, 16, 8, 0, 0, tzinfo=timezone.utc)  # noqa: E731
+
+
+def _post_trip(email: str = "passenger@example.com", **clients):
+    event = {
+        "httpMethod": "POST",
+        "resource": "/trips",
+        "body": json.dumps(
+            {
+                "firstTrainId": "T101",
+                "secondTrainId": "T102",
+                "connectionStation": "CENTRAL",
+                "destination": "NORTHGATE",
+                "email": email,
+            }
+        ),
+    }
+    return lambda_handler(event, None, lambda_client=MagicMock(), now_fn=FIXED_NOW, **clients)
+
+
+def _filter_for(sns, email: str) -> dict:
+    subs = sns.list_subscriptions_by_topic(TopicArn=TOPIC_ARN)["Subscriptions"]
+    (sub,) = [s for s in subs if s["Endpoint"] == email]
+    attrs = sns.get_subscription_attributes(SubscriptionArn=sub["SubscriptionArn"])["Attributes"]
+    return {"policy": json.loads(attrs["FilterPolicy"]), "scope": attrs.get("FilterPolicyScope")}
+
+
+@mock_aws
+def test_post_trips_subscribes_email_with_trip_filter() -> None:
+    ddb = boto3.resource("dynamodb", region_name="us-east-1")
+    _create_tables(ddb)
+    _seed_sample_timetable(ddb)
+    sns = boto3.client("sns", region_name="us-east-1")
+    sns.create_topic(Name="fogmode-alerts")
+
+    resp = _post_trip(sns_client=sns)
+
+    assert resp["statusCode"] == 201
+    trip_id = json.loads(resp["body"])["tripId"]
+    assert _filter_for(sns, "passenger@example.com") == {
+        "policy": {"tripId": [trip_id]},
+        "scope": "MessageAttributes",
+    }
+
+
+@mock_aws
+def test_second_trip_with_same_email_is_added_to_the_filter() -> None:
+    ddb = boto3.resource("dynamodb", region_name="us-east-1")
+    _create_tables(ddb)
+    _seed_sample_timetable(ddb)
+    sns = boto3.client("sns", region_name="us-east-1")
+    sns.create_topic(Name="fogmode-alerts")
+
+    first = json.loads(_post_trip(sns_client=sns)["body"])["tripId"]
+    second = json.loads(_post_trip(sns_client=sns)["body"])["tripId"]
+
+    subs = sns.list_subscriptions_by_topic(TopicArn=TOPIC_ARN)["Subscriptions"]
+    assert len(subs) == 1  # one subscription per email, covering both trips
+    assert _filter_for(sns, "passenger@example.com")["policy"] == {"tripId": [first, second]}
+
+
+@mock_aws
+def test_already_exists_error_updates_existing_subscription() -> None:
+    """Another request subscribes the same email between our lookup and our subscribe."""
+    ddb = boto3.resource("dynamodb", region_name="us-east-1")
+    _create_tables(ddb)
+    _seed_sample_timetable(ddb)
+    sub_arn = TOPIC_ARN + ":abc"
+    sns = MagicMock()
+    sns.subscribe.side_effect = ClientError(
+        {"Error": {"Code": "InvalidParameter", "Message": "Subscription already exists with different attributes"}},
+        "Subscribe",
+    )
+    sns.get_paginator.return_value.paginate.side_effect = [
+        [{"Subscriptions": []}],
+        [{"Subscriptions": [{"Protocol": "email", "Endpoint": "Passenger@Example.com", "SubscriptionArn": sub_arn}]}],
+    ]
+    sns.get_subscription_attributes.return_value = {
+        "Attributes": {"FilterPolicy": json.dumps({"tripId": ["old-trip"]}), "FilterPolicyScope": "MessageAttributes"}
+    }
+
+    resp = _post_trip(sns_client=sns)
+
+    assert resp["statusCode"] == 201
+    trip_id = json.loads(resp["body"])["tripId"]
+    sns.set_subscription_attributes.assert_called_once_with(
+        SubscriptionArn=sub_arn,
+        AttributeName="FilterPolicy",
+        AttributeValue=json.dumps({"tripId": ["old-trip", trip_id]}),
+    )
+
+
+@mock_aws
+def test_unconfirmed_existing_subscription_is_left_alone() -> None:
+    ddb = boto3.resource("dynamodb", region_name="us-east-1")
+    _create_tables(ddb)
+    _seed_sample_timetable(ddb)
+    sns = MagicMock()
+    sns.get_paginator.return_value.paginate.return_value = [
+        {"Subscriptions": [{"Protocol": "email", "Endpoint": "passenger@example.com", "SubscriptionArn": "PendingConfirmation"}]}
+    ]
+
+    resp = _post_trip(sns_client=sns)
+
+    assert resp["statusCode"] == 201
+    sns.subscribe.assert_not_called()  # would replace the earlier trip's filter
+    sns.set_subscription_attributes.assert_not_called()
+
+
+@mock_aws
+def test_subscription_failure_does_not_fail_trip_creation() -> None:
+    ddb = boto3.resource("dynamodb", region_name="us-east-1")
+    _create_tables(ddb)
+    _seed_sample_timetable(ddb)
+    sns = MagicMock()
+    sns.subscribe.side_effect = ClientError(
+        {"Error": {"Code": "AuthorizationError", "Message": "not allowed"}}, "Subscribe"
+    )
+
+    resp = _post_trip(sns_client=sns)
+
+    assert resp["statusCode"] == 201
+    trip_id = json.loads(resp["body"])["tripId"]
+    assert ddb.Table("fogmode-trips").get_item(Key={"tripId": trip_id})["Item"]["email"] == "passenger@example.com"
