@@ -1,0 +1,9 @@
+{
+  "journeys": 200,
+  "events_sent": 5233,
+  "injected_duplicates_and_late_events": 1174,
+  "events_rejected_by_ingest": 1174,
+  "repeated_alert_deliveries_blocked": 38,
+  "emails_sent": 190,
+  "duplicate_emails": 0
+}

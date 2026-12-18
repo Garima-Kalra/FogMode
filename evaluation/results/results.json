@@ -1,0 +1,187 @@
+{
+  "settings": {
+    "journeys": 2000,
+    "seed": 42,
+    "dutch_journeys": 20000,
+    "dutch_from": "2026-11-02",
+    "dutch_to": "2026-11-08"
+  },
+  "simulated": {
+    "journeys": 2000,
+    "missed": 500,
+    "policies": {
+      "model: AT_RISK or worse": {
+        "recall": 0.974,
+        "recall_5min_lead": 0.97,
+        "false_alarm_rate": 0.2913,
+        "precision": 0.5271,
+        "median_lead_min": 60.0,
+        "warning_changes_per_100": 73.2
+      },
+      "model: LIKELY_MISSED only": {
+        "recall": 0.732,
+        "recall_5min_lead": 0.732,
+        "false_alarm_rate": 0.034,
+        "precision": 0.8777,
+        "median_lead_min": 48.9,
+        "warning_changes_per_100": 35.2
+      },
+      "baseline: spare time < 0": {
+        "recall": 0.888,
+        "recall_5min_lead": 0.888,
+        "false_alarm_rate": 0.1093,
+        "precision": 0.7303,
+        "median_lead_min": 51.4,
+        "warning_changes_per_100": 56.2
+      },
+      "baseline: spare time < 2": {
+        "recall": 0.946,
+        "recall_5min_lead": 0.946,
+        "false_alarm_rate": 0.214,
+        "precision": 0.5957,
+        "median_lead_min": 60.6,
+        "warning_changes_per_100": 83.2
+      },
+      "baseline: spare time < 4": {
+        "recall": 0.972,
+        "recall_5min_lead": 0.972,
+        "false_alarm_rate": 0.3313,
+        "precision": 0.4944,
+        "median_lead_min": 68.0,
+        "warning_changes_per_100": 100.8
+      }
+    },
+    "calibration": {
+      "minutes_before_departure": 10,
+      "brier_model": 0.0646,
+      "brier_always_base_rate": 0.1875,
+      "buckets": [
+        {
+          "range": "0.00-0.05",
+          "journeys": 678,
+          "mean_predicted": 0.014,
+          "actually_missed": 0.004
+        },
+        {
+          "range": "0.05-0.20",
+          "journeys": 436,
+          "mean_predicted": 0.114,
+          "actually_missed": 0.03
+        },
+        {
+          "range": "0.20-0.40",
+          "journeys": 313,
+          "mean_predicted": 0.29,
+          "actually_missed": 0.128
+        },
+        {
+          "range": "0.40-0.60",
+          "journeys": 190,
+          "mean_predicted": 0.485,
+          "actually_missed": 0.447
+        },
+        {
+          "range": "0.60-0.80",
+          "journeys": 132,
+          "mean_predicted": 0.704,
+          "actually_missed": 0.826
+        },
+        {
+          "range": "0.80-1.00",
+          "journeys": 251,
+          "mean_predicted": 0.946,
+          "actually_missed": 0.996
+        }
+      ]
+    }
+  },
+  "dutch_real_delays": {
+    "journeys": 20000,
+    "missed": 743,
+    "policies": {
+      "model: AT_RISK or worse": {
+        "recall": 0.8479,
+        "recall_5min_lead": 0.8277,
+        "false_alarm_rate": 0.1484,
+        "precision": 0.1807,
+        "median_lead_min": 63.0,
+        "warning_changes_per_100": 30.0
+      },
+      "model: LIKELY_MISSED only": {
+        "recall": 0.3203,
+        "recall_5min_lead": 0.3163,
+        "false_alarm_rate": 0.005,
+        "precision": 0.7126,
+        "median_lead_min": 38.5,
+        "warning_changes_per_100": 2.6
+      },
+      "baseline: spare time < 0": {
+        "recall": 0.498,
+        "recall_5min_lead": 0.4939,
+        "false_alarm_rate": 0.0172,
+        "precision": 0.5278,
+        "median_lead_min": 36.0,
+        "warning_changes_per_100": 6.1
+      },
+      "baseline: spare time < 2": {
+        "recall": 0.6703,
+        "recall_5min_lead": 0.6662,
+        "false_alarm_rate": 0.0575,
+        "precision": 0.3103,
+        "median_lead_min": 39.0,
+        "warning_changes_per_100": 15.7
+      },
+      "baseline: spare time < 4": {
+        "recall": 0.8587,
+        "recall_5min_lead": 0.8587,
+        "false_alarm_rate": 0.1574,
+        "precision": 0.1738,
+        "median_lead_min": 67.0,
+        "warning_changes_per_100": 31.4
+      }
+    },
+    "calibration": {
+      "minutes_before_departure": 10,
+      "brier_model": 0.0305,
+      "brier_always_base_rate": 0.0358,
+      "buckets": [
+        {
+          "range": "0.00-0.05",
+          "journeys": 10956,
+          "mean_predicted": 0.018,
+          "actually_missed": 0.001
+        },
+        {
+          "range": "0.05-0.20",
+          "journeys": 5835,
+          "mean_predicted": 0.107,
+          "actually_missed": 0.019
+        },
+        {
+          "range": "0.20-0.40",
+          "journeys": 2482,
+          "mean_predicted": 0.28,
+          "actually_missed": 0.101
+        },
+        {
+          "range": "0.40-0.60",
+          "journeys": 428,
+          "mean_predicted": 0.473,
+          "actually_missed": 0.294
+        },
+        {
+          "range": "0.60-0.80",
+          "journeys": 141,
+          "mean_predicted": 0.688,
+          "actually_missed": 0.695
+        },
+        {
+          "range": "0.80-1.00",
+          "journeys": 158,
+          "mean_predicted": 0.949,
+          "actually_missed": 0.918
+        }
+      ]
+    }
+  }
+}
