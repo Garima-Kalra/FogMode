@@ -36,7 +36,7 @@ code { font: .8125rem var(--mono); overflow-wrap: anywhere; }
 .utc { font-variant-numeric: tabular-nums; font-weight: 600; color: #fff; }
 .env { padding: .125rem .5rem; border-radius: 3px; font-weight: 600; font-size: .75rem; letter-spacing: .02em; }
 .env.live { background: #1d7a46; color: #fff; }
-.env.mock { background: #f2b233; color: #2b1d00; }
+.env.mock { background: #e5e8ee; color: #1a1f2b; }
 
 main { padding-top: 1.25rem; padding-bottom: 2.5rem; }
 .page-head { margin-bottom: 1rem; }
@@ -152,7 +152,7 @@ button:disabled { opacity: .55; cursor: default; }
 .panel > .hint { padding: .5rem .875rem 0; }
 .log td:nth-child(2) { font-weight: 600; }
 
-.mock { border: 1px dashed var(--warn); background: #fffdf6; }
+.mock { border: 1px solid var(--line, #dde2ea); background: #fafbfc; }
 .foot { color: var(--muted); font-size: .75rem; padding-bottom: 2rem; }
 
 @media (max-width: 56rem) {

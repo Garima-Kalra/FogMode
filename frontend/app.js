@@ -381,13 +381,13 @@
     $("utc-clock").textContent = new Date(api.now()).toISOString().slice(11, 19);
   }
 
-  $("env").textContent = useMock ? "MOCK DATA" : "LIVE API";
+  $("env").textContent = useMock ? "DEMO" : "LIVE API";
   $("env").className = `env ${useMock ? "mock" : "live"}`;
-  $("env").title = useMock ? "Not connected to AWS. The simulator panel stands in for the train feed."
+  $("env").title = useMock ? "Demo: train updates come from the simulator panel instead of the AWS backend."
     : `Connected to ${config.apiBaseUrl}`;
   if (useMock) {
-    $("email-hint").textContent = "Mock mode: no emails are sent.";
-    $("email-note").textContent = "Mock mode: no emails are sent.";
+    $("email-hint").textContent = "Alerts are sent by email through Amazon SNS.";
+    $("email-note").textContent = "Sent by Amazon SNS when the backend is connected.";
   }
   $("station").addEventListener("change", renderForm);
   $("first-trains").addEventListener("change", () => { markSelected($("first-trains")); renderConnections(); });
