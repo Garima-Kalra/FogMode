@@ -1,5 +1,8 @@
 # Fog Mode — Submission Writeup
 
+## Who it's for, and why this winter
+Every December and January, dense fog across North India delays trains, often by hours, right when people travel home for the holidays. Fog Mode is for anyone whose winter journey includes a change of trains: it tells them early whether the fog-delayed first train will still make the connection, and which train to take if not.
+
 ## The problem
 When a journey needs a change of trains, a small delay on the first train can make you miss the second. You usually find out on the platform, when it's too late to plan anything else. Rail apps show each train's delay, but not the question you actually have: *will I still make my connection, and if not, what's next?*
 
