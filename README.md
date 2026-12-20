@@ -5,7 +5,7 @@
 > Hackathon project (16-20 December 2026). The demo uses a fictional timetable and a simulated train feed (`simulator/replay.py`). The risk model was also evaluated on real Dutch railway delay data.
 
 - **Try it:** https://garima-kalra.github.io/FogMode/ (demo with a simulated train feed: use the "Train feed simulator" buttons to delay the first train)
-- **Demo video:** _(YouTube link)_
+- **Demo video:** https://youtu.be/ddsFk3jHBBc
 - **Writeup:** [docs/writeup.md](docs/writeup.md)
 
 ## How it works

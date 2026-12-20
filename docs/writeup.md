@@ -1,5 +1,9 @@
 # Fog Mode — Submission Writeup
 
+- **Try it:** https://garima-kalra.github.io/FogMode/
+- **Demo video:** https://youtu.be/ddsFk3jHBBc
+- **Code:** https://github.com/Garima-Kalra/FogMode
+
 ## Who it's for, and why this winter
 Every December and January, dense fog across North India delays trains, often by hours, right when people travel home for the holidays. Fog Mode is for anyone whose winter journey includes a change of trains: it tells them early whether the fog-delayed first train will still make the connection, and which train to take if not.
 
